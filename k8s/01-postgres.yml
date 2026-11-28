@@ -1,0 +1,75 @@
+# DB 접속 정보 (Secret은 base64 인코딩일 뿐 암호화가 아님 → 보고서 제한사항에 기재)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: board-db-secret
+  namespace: board
+type: Opaque
+stringData:
+  POSTGRES_DB: board
+  POSTGRES_USER: board
+  POSTGRES_PASSWORD: board-pass-1234
+---
+# 헤드리스 서비스 (9주차 StatefulSet 실습과 같은 구조)
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: board
+  labels:
+    app: postgres
+spec:
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+  - name: postgres
+    port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: board
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:16-alpine
+        ports:
+        - containerPort: 5432
+        envFrom:
+        - secretRef:
+            name: board-db-secret
+        env:
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+        volumeMounts:
+        - name: pgdata
+          mountPath: /var/lib/postgresql/data
+        readinessProbe:
+          exec:
+            command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits:   { cpu: 500m, memory: 512Mi }
+  # 파드가 지워져도 데이터가 남도록 PVC를 자동 생성 (minikube 기본 StorageClass "standard" 사용)
+  volumeClaimTemplates:
+  - metadata:
+      name: pgdata
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 1Gi

@@ -1,0 +1,45 @@
+# 알림 규칙 (Prometheus → Alerts 탭, Alertmanager에서 확인)
+# ruleSelector가 release 라벨로 규칙을 고르기 때문에 release 라벨이 필수
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: board-alerts
+  namespace: board
+  labels:
+    release: kube-prometheus-stack-1795502913
+spec:
+  groups:
+  - name: board.rules
+    rules:
+    - alert: BoardBackendDown
+      expr: absent(up{job="board-backend"} == 1)
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "게시판 백엔드 파드가 모두 내려감"
+    - alert: BoardDatabaseDown
+      expr: min(board_db_up) == 0
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "백엔드가 PostgreSQL에 연결하지 못함"
+    - alert: BoardHighErrorRate
+      expr: |
+        sum(rate(board_http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(board_http_requests_total[5m])) > 0.05
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "5xx 오류 비율이 5%를 넘음"
+    - alert: BoardHighLatency
+      expr: |
+        histogram_quantile(0.95,
+          sum by (le) (rate(board_http_request_duration_seconds_bucket[5m]))) > 1
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "p95 응답 시간이 1초를 넘음"

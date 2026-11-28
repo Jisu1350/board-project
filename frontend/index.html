@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>클라우드 네이티브 게시판</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "Malgun Gothic", sans-serif; max-width: 860px; margin: 32px auto; padding: 0 16px; color: #222; background: #f6f7f9; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  .sub { color: #666; font-size: 13px; margin-bottom: 24px; }
+  .card { background: #fff; border: 1px solid #e2e4e8; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  input, textarea { width: 100%; padding: 8px; margin: 4px 0 10px; border: 1px solid #ccc; border-radius: 4px; font: inherit; }
+  textarea { height: 100px; resize: vertical; }
+  button { padding: 6px 14px; border: none; border-radius: 4px; cursor: pointer; font: inherit; }
+  .primary { background: #2563eb; color: #fff; }
+  .gray { background: #e5e7eb; }
+  .danger { background: #dc2626; color: #fff; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; font-size: 14px; }
+  td.title { cursor: pointer; color: #2563eb; }
+  #detail pre { white-space: pre-wrap; font-family: inherit; }
+  .hidden { display: none; }
+  #msg { font-size: 13px; color: #dc2626; min-height: 18px; }
+</style>
+</head>
+<body>
+<h1>클라우드 네이티브 게시판</h1>
+<div class="sub">Frontend(nginx) → Ingress → Backend(Flask) → PostgreSQL · 응답 파드: <span id="pod">-</span></div>
+<div id="msg"></div>
+
+<div class="card">
+  <h3 id="form-title">새 글 작성</h3>
+  <input id="title" placeholder="제목">
+  <input id="author" placeholder="작성자 (비우면 익명)">
+  <textarea id="content" placeholder="내용"></textarea>
+  <button class="primary" id="save">저장</button>
+  <button class="gray hidden" id="cancel">취소</button>
+</div>
+
+<div class="card hidden" id="detail">
+  <h3 id="d-title"></h3>
+  <div class="sub" id="d-meta"></div>
+  <pre id="d-content"></pre>
+  <button class="gray" id="edit">수정</button>
+  <button class="danger" id="del">삭제</button>
+</div>
+
+<div class="card">
+  <h3>게시글 목록 <button class="gray" id="reload">새로고침</button></h3>
+  <table>
+    <thead><tr><th>번호</th><th>제목</th><th>작성자</th><th>작성일</th></tr></thead>
+    <tbody id="list"></tbody>
+  </table>
+</div>
+
+<script>
+const API = "/api/posts";
+let editingId = null, currentPost = null;
+const $ = (id) => document.getElementById(id);
+const msg = (t) => { $("msg").textContent = t || ""; };
+const fmt = (s) => new Date(s).toLocaleString("ko-KR");
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+
+async function call(url, opt = {}) {
+  const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...opt });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.status);
+  return res.status === 204 ? null : res.json();
+}
+
+async function loadList() {
+  try {
+    const posts = await call(API);
+    $("list").innerHTML = posts.map(p =>
+      `<tr><td>${p.id}</td><td class="title" data-id="${p.id}">${esc(p.title)}</td>` +
+      `<td>${esc(p.author)}</td><td>${fmt(p.created_at)}</td></tr>`).join("") ||
+      `<tr><td colspan="4">게시글이 없습니다.</td></tr>`;
+    const h = await call("/api/health");
+    $("pod").textContent = h.pod;
+    msg();
+  } catch (e) { msg("목록 조회 실패: " + e.message); }
+}
+
+async function showDetail(id) {
+  try {
+    currentPost = await call(`${API}/${id}`);
+    $("d-title").textContent = currentPost.title;
+    $("d-meta").textContent = `#${currentPost.id} · ${currentPost.author} · 작성 ${fmt(currentPost.created_at)} · 수정 ${fmt(currentPost.updated_at)}`;
+    $("d-content").textContent = currentPost.content;
+    $("detail").classList.remove("hidden");
+  } catch (e) { msg("조회 실패: " + e.message); }
+}
+
+function resetForm() {
+  editingId = null;
+  $("title").value = $("content").value = $("author").value = "";
+  $("author").disabled = false;
+  $("form-title").textContent = "새 글 작성";
+  $("cancel").classList.add("hidden");
+}
+
+$("save").onclick = async () => {
+  const body = { title: $("title").value, content: $("content").value, author: $("author").value };
+  try {
+    if (editingId) {
+      await call(`${API}/${editingId}`, { method: "PUT", body: JSON.stringify(body) });
+      await showDetail(editingId);
+    } else {
+      await call(API, { method: "POST", body: JSON.stringify(body) });
+    }
+    resetForm();
+    loadList();
+  } catch (e) { msg("저장 실패: " + e.message); }
+};
+
+$("edit").onclick = () => {
+  editingId = currentPost.id;
+  $("title").value = currentPost.title;
+  $("content").value = currentPost.content;
+  $("author").value = currentPost.author;
+  $("author").disabled = true;
+  $("form-title").textContent = `#${editingId} 수정`;
+  $("cancel").classList.remove("hidden");
+  window.scrollTo(0, 0);
+};
+
+$("del").onclick = async () => {
+  try {
+    await call(`${API}/${currentPost.id}`, { method: "DELETE" });
+    $("detail").classList.add("hidden");
+    resetForm();
+    loadList();
+  } catch (e) { msg("삭제 실패: " + e.message); }
+};
+
+$("cancel").onclick = resetForm;
+$("reload").onclick = loadList;
+$("list").onclick = (e) => { if (e.target.dataset.id) showDetail(e.target.dataset.id); };
+loadList();
+</script>
+</body>
+</html>

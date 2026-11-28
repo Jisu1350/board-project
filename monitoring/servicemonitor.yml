@@ -1,0 +1,36 @@
+# Prometheus Operator에게 "board 네임스페이스의 이 서비스들을 수집하라"고 알려주는 리소스
+# 12주차에 serviceMonitorSelectorNilUsesHelmValues: false 로 바꿨기 때문에 라벨 조건 없이 인식됨
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: board-backend
+  namespace: board
+  labels:
+    release: kube-prometheus-stack-1795502913
+spec:
+  selector:
+    matchLabels:
+      app: board-backend
+  namespaceSelector:
+    matchNames: [board]
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: board-frontend
+  namespace: board
+  labels:
+    release: kube-prometheus-stack-1795502913
+spec:
+  selector:
+    matchLabels:
+      app: board-frontend
+  namespaceSelector:
+    matchNames: [board]
+  endpoints:
+  - port: metrics
+    interval: 15s

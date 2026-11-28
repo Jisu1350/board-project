@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: board-frontend
+  namespace: board
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: board-frontend
+  template:
+    metadata:
+      labels:
+        app: board-frontend
+    spec:
+      containers:
+      - name: nginx
+        image: board-frontend:1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 80
+        readinessProbe:
+          httpGet: { path: /, port: http }
+          periodSeconds: 10
+        resources:
+          requests: { cpu: 50m, memory: 32Mi }
+          limits:   { cpu: 200m, memory: 64Mi }
+      # 사이드카: nginx 상태(stub_status)를 Prometheus 메트릭으로 변환
+      - name: nginx-exporter
+        image: nginx/nginx-prometheus-exporter:1.1.0
+        args:
+        - --nginx.scrape-uri=http://127.0.0.1:8081/stub_status
+        ports:
+        - name: metrics
+          containerPort: 9113
+        resources:
+          requests: { cpu: 10m, memory: 16Mi }
+          limits:   { cpu: 100m, memory: 32Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: board-frontend
+  namespace: board
+  labels:
+    app: board-frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: board-frontend
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  - name: metrics
+    port: 9113
+    targetPort: metrics

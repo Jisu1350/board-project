@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: board-backend
+  namespace: board
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: board-backend
+  template:
+    metadata:
+      labels:
+        app: board-backend
+    spec:
+      containers:
+      - name: backend
+        image: board-backend:1.0
+        imagePullPolicy: IfNotPresent   # minikube image load로 넣은 이미지를 사용
+        ports:
+        - name: http
+          containerPort: 5000
+        env:
+        - name: DB_HOST
+          value: postgres
+        - name: DB_PORT
+          value: "5432"
+        - name: DB_NAME
+          valueFrom: { secretKeyRef: { name: board-db-secret, key: POSTGRES_DB } }
+        - name: DB_USER
+          valueFrom: { secretKeyRef: { name: board-db-secret, key: POSTGRES_USER } }
+        - name: DB_PASSWORD
+          valueFrom: { secretKeyRef: { name: board-db-secret, key: POSTGRES_PASSWORD } }
+        readinessProbe:
+          httpGet: { path: /api/ready, port: http }
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: { path: /api/health, port: http }
+          initialDelaySeconds: 10
+          periodSeconds: 20
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits:   { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: board-backend
+  namespace: board
+  labels:
+    app: board-backend        # ServiceMonitor가 이 라벨로 서비스를 찾음
+spec:
+  type: ClusterIP
+  selector:
+    app: board-backend
+  ports:
+  - name: http                # ServiceMonitor가 이 포트 이름으로 /metrics를 수집
+    port: 5000
+    targetPort: http
